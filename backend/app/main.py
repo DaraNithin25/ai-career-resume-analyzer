@@ -1,0 +1,76 @@
+import json
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+from . import models
+from .ai import analyze_with_ai
+from .config import settings
+from .database import Base, engine, get_db
+from .resume import extract_resume
+from .schemas import Credentials, Token, UserOut
+from .security import create_access_token, decode_subject, hash_password, verify_password
+
+Base.metadata.create_all(bind=engine)
+app = FastAPI(title="AI Career & Resume Analyzer", version="1.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=[x.strip() for x in settings.cors_origins.split(",")], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+bearer = HTTPBearer()
+
+def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer), db: Session = Depends(get_db)):
+    try:
+        user_id = int(decode_subject(auth.credentials))
+    except (ValueError, TypeError):
+        raise HTTPException(401, "Invalid or expired token")
+    user = db.get(models.User, user_id)
+    if not user:
+        raise HTTPException(401, "User no longer exists")
+    return user
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+@app.post("/api/auth/register", response_model=Token, status_code=201)
+def register(data: Credentials, db: Session = Depends(get_db)):
+    email = data.email.lower()
+    if db.query(models.User).filter_by(email=email).first():
+        raise HTTPException(409, "An account with this email already exists.")
+    user = models.User(email=email, hashed_password=hash_password(data.password))
+    db.add(user); db.commit(); db.refresh(user)
+    return Token(access_token=create_access_token(str(user.id)))
+
+@app.post("/api/auth/login", response_model=Token)
+def login(data: Credentials, db: Session = Depends(get_db)):
+    user = db.query(models.User).filter_by(email=data.email.lower()).first()
+    if not user or not verify_password(data.password, user.hashed_password):
+        raise HTTPException(401, "Incorrect email or password.")
+    return Token(access_token=create_access_token(str(user.id)))
+
+@app.get("/api/auth/me", response_model=UserOut)
+def me(user: models.User = Depends(current_user)):
+    return user
+
+@app.post("/api/analyze")
+async def analyze(file: UploadFile = File(...), job_description: str = "", user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    text = await extract_resume(file, settings.max_upload_mb * 1024 * 1024)
+    try:
+        result = analyze_with_ai(text, job_description.strip() or None)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, "AI analysis failed. Check server configuration and try again.") from exc
+    record = models.Analysis(user_id=user.id, filename=(file.filename or "resume")[:255], score=result["score"], result_json=json.dumps(result))
+    db.add(record); db.commit(); db.refresh(record)
+    return {"id": record.id, "filename": record.filename, "score": record.score, "result": result, "created_at": record.created_at.isoformat()}
+
+@app.get("/api/analyses")
+def history(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    rows = db.query(models.Analysis).filter_by(user_id=user.id).order_by(models.Analysis.created_at.desc()).limit(50).all()
+    return [{"id": r.id, "filename": r.filename, "score": r.score, "result": json.loads(r.result_json), "created_at": r.created_at.isoformat()} for r in rows]
+
+@app.get("/api/analyses/{analysis_id}")
+def get_analysis(analysis_id: int, user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.query(models.Analysis).filter_by(id=analysis_id, user_id=user.id).first()
+    if not row:
+        raise HTTPException(404, "Analysis not found")
+    return {"id": row.id, "filename": row.filename, "score": row.score, "result": json.loads(row.result_json), "created_at": row.created_at.isoformat()}
