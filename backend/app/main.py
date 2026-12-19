@@ -26,6 +26,7 @@ def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer), db: Sessi
         raise HTTPException(401, "User no longer exists")
     return user
 
+@app.get("/health")
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
