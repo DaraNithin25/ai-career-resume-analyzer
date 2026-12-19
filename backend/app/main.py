@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from . import models
-from .ai import analyze_with_ai, classify_ai_error
+from .ai import analyze_with_ai, analyze_offline, classify_ai_error
 from .config import settings
 from .database import Base, engine, get_db
 from .resume import extract_resume
@@ -83,13 +83,20 @@ async def analyze(
     db: Session = Depends(get_db),
 ):
     text = await extract_resume(file, settings.max_upload_mb * 1024 * 1024)
+    analysis_mode = "ai"
+    warning = None
     try:
         result = analyze_with_ai(text, job_description.strip() or None)
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
         status_code, message = classify_ai_error(exc)
-        raise HTTPException(status_code, message) from exc
+        if "OPENAI_BILLING_REQUIRED" in message:
+            result = analyze_offline(text, job_description.strip() or None)
+            analysis_mode = "offline"
+            warning = message.replace(" OPENAI_BILLING_REQUIRED", "")
+        else:
+            raise HTTPException(status_code, message) from exc
 
     filename = (file.filename or "resume")[:255]
     user = None
@@ -120,6 +127,8 @@ async def analyze(
         "filename": filename,
         "score": result["score"],
         "result": result,
+        "analysis_mode": analysis_mode,
+        "warning": warning,
         "created_at": created_at.isoformat(),
     }
 
