@@ -45,6 +45,37 @@ def _normalize_result(data: Any) -> dict:
     }
 
 
+def classify_ai_error(exc: Exception) -> tuple[int, str]:
+    """Convert provider failures into safe, actionable API messages."""
+    status = getattr(exc, "status_code", None)
+    code = getattr(exc, "code", None)
+    body = getattr(exc, "body", None)
+    provider_error = body.get("error", body) if isinstance(body, dict) else {}
+    if isinstance(provider_error, dict):
+        code = code or provider_error.get("code")
+    message = str(exc).lower()
+
+    if status == 429 and (
+        code in {"insufficient_quota", "credit_balance_exhausted"}
+        or "insufficient_quota" in message
+        or "no credits remaining" in message
+        or "credit balance" in message
+    ):
+        return (
+            503,
+            "AI analysis is unavailable because the OpenAI API account has no credits "
+            "remaining. Add API credits or resolve the account spending limit, then "
+            "try again. OPENAI_BILLING_REQUIRED",
+        )
+    if status == 429:
+        return 429, "The AI service is receiving too many requests. Please wait a minute and try again."
+    if status == 401:
+        return 503, "The AI provider rejected the API key. Check OPENAI_API_KEY in the backend environment."
+    if status == 404:
+        return 503, "The configured AI model is unavailable to this API project. Check OPENAI_MODEL and model access."
+    return 502, "The AI provider could not complete the resume analysis. Check the backend logs and API configuration."
+
+
 def analyze_with_ai(resume_text: str, job_description: str | None = None) -> dict:
     if not settings.openai_api_key:
         raise RuntimeError("OPENAI_API_KEY is not configured. Add it to backend/.env and restart the API.")
