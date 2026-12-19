@@ -105,3 +105,14 @@ pytest
 ## Production hardening
 
 This is an initial MVP. Before production, add schema migrations, refresh-token/session management, rate limiting, malware scanning, a privacy/retention policy and monitoring. AI scores are indicative feedback, not objective hiring predictions.
+
+## Troubleshooting: analysis does not show a report
+
+1. Confirm the backend is running and open `/api/health` on the backend URL. It should return `{"status":"ok"}`.
+2. Set `OPENAI_API_KEY` in the backend environment (never in the frontend). Restart/redeploy the backend after changing it.
+3. Set `OPENAI_MODEL` to a model available to your OpenAI project. The default is `gpt-4o-mini`.
+4. For a deployed Vercel frontend, add `VITE_API_URL` in **Vercel → Project → Settings → Environment Variables** and set it to the public base URL of the FastAPI backend (for example, `https://your-api.example.com`, without a trailing slash). Redeploy the frontend after changing it.
+5. The backend allows localhost and Vercel `.vercel.app` origins by default. For a custom frontend domain, add that exact origin to `CORS_ORIGINS` in the backend environment.
+6. Upload a text-based PDF or DOCX under the configured upload limit. Image-only/scanned PDFs need OCR and are not currently supported.
+
+The API now reads `job_description` from the multipart form body, validates and normalizes the AI JSON response, returns a clear error when the AI call fails, and saves reports for authenticated users. Guest analyses are returned to the browser but are not stored in account history.
