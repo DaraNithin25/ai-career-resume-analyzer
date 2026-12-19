@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from . import models
-from .ai import analyze_with_ai
+from .ai import analyze_with_ai, classify_ai_error
 from .config import settings
 from .database import Base, engine, get_db
 from .resume import extract_resume
@@ -88,11 +88,8 @@ async def analyze(
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            502,
-            "Resume analysis could not be completed. Check the API key/model and try again. "
-            f"Details: {str(exc)[:240]}",
-        ) from exc
+        status_code, message = classify_ai_error(exc)
+        raise HTTPException(status_code, message) from exc
 
     filename = (file.filename or "resume")[:255]
     user = None
