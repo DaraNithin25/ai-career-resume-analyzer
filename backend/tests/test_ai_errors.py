@@ -42,3 +42,26 @@ def test_unknown_provider_failure_does_not_leak_raw_details():
     status, message = classify_ai_error(ProviderError(500))
     assert status == 502
     assert "backend logs" in message
+
+
+from app.ai import analyze_offline
+
+
+def test_offline_review_returns_complete_report_without_ai_credentials():
+    resume = """
+    PROFESSIONAL SUMMARY
+    Software developer with experience building web applications.
+    EXPERIENCE
+    Developed React applications and Python APIs for 12 projects.
+    EDUCATION
+    Bachelor of Computer Science
+    SKILLS
+    Python, React, JavaScript, SQL, Git
+    """
+    result = analyze_offline(resume, "React Python AWS SQL")
+    assert 0 <= result["score"] <= 100
+    assert result["strengths"]
+    assert result["improvements"]
+    assert result["roadmap"]
+    assert "offline" in result["summary"].lower()
+    assert "aws" in result["missing_skills"]
