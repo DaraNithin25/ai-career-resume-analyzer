@@ -76,3 +76,32 @@ See `backend/.env.example` and `frontend/.env.example`. Never commit real API ke
 ## Development status
 
 Initial implementation. Configure the environment, run the backend and frontend, and use the API docs to explore the endpoints.
+
+## Run with Docker (API + PostgreSQL)
+
+1. Copy `backend/.env.example` to `backend/.env` and add your OpenAI key and a strong `JWT_SECRET`.
+2. Start the database and API with `docker compose up --build`.
+3. In a second terminal, run the frontend using the steps above.
+
+The Compose setup starts PostgreSQL and FastAPI. The frontend runs locally with Vite.
+
+## Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
+
+## API overview
+
+- `POST /api/auth/register` — create an account
+- `POST /api/auth/login` — receive a bearer token
+- `GET /api/auth/me` — current account
+- `POST /api/analyze` — upload a resume; optional `job_description` form field
+- `GET /api/analyses` — list your recent reports
+- `GET /api/analyses/{id}` — retrieve a report owned by the signed-in user
+
+## Production hardening
+
+This is an initial MVP. Before production, add schema migrations, refresh-token/session management, rate limiting, malware scanning, a privacy/retention policy and monitoring. AI scores are indicative feedback, not objective hiring predictions.
