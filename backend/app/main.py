@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -78,7 +78,7 @@ def me(user: models.User = Depends(current_user)):
 @app.post("/api/analyze")
 async def analyze(
     file: UploadFile = File(...),
-    job_description: str = "",
+    job_description: str = Form(default=""),
     auth: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ):
