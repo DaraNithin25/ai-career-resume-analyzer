@@ -52,7 +52,7 @@ def me(user: models.User = Depends(current_user)):
     return user
 
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...), job_description: str = "", user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+async def analyze(file: UploadFile = File(...), job_description: str = ""):
     text = await extract_resume(file, settings.max_upload_mb * 1024 * 1024)
     try:
         result = analyze_with_ai(text, job_description.strip() or None)
@@ -60,14 +60,12 @@ async def analyze(file: UploadFile = File(...), job_description: str = "", user:
         raise HTTPException(503, str(exc))
     except Exception as exc:
         raise HTTPException(502, "AI analysis failed. Check server configuration and try again.") from exc
-    record = models.Analysis(user_id=user.id, filename=(file.filename or "resume")[:255], score=result["score"], result_json=json.dumps(result))
-    db.add(record); db.commit(); db.refresh(record)
-    return {"id": record.id, "filename": record.filename, "score": record.score, "result": result, "created_at": record.created_at.isoformat()}
+    from datetime import datetime, timezone
+    return {"id": 0, "filename": (file.filename or "resume")[:255], "score": result["score"], "result": result, "created_at": datetime.now(timezone.utc).isoformat()}
 
 @app.get("/api/analyses")
-def history(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
-    rows = db.query(models.Analysis).filter_by(user_id=user.id).order_by(models.Analysis.created_at.desc()).limit(50).all()
-    return [{"id": r.id, "filename": r.filename, "score": r.score, "result": json.loads(r.result_json), "created_at": r.created_at.isoformat()} for r in rows]
+def history():
+    return []
 
 @app.get("/api/analyses/{analysis_id}")
 def get_analysis(analysis_id: int, user: models.User = Depends(current_user), db: Session = Depends(get_db)):
