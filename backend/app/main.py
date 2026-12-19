@@ -88,7 +88,12 @@ async def analyze(
     try:
         result = analyze_with_ai(text, job_description.strip() or None)
     except RuntimeError as exc:
-        raise HTTPException(503, str(exc)) from exc
+        if "OPENAI_API_KEY" in str(exc):
+            result = analyze_offline(text, job_description.strip() or None)
+            analysis_mode = "offline"
+            warning = "AI analysis is not configured because OPENAI_API_KEY is missing. This is a basic checklist-based review, not an AI assessment. Configure the key to enable AI analysis."
+        else:
+            raise HTTPException(503, str(exc)) from exc
     except Exception as exc:
         status_code, message = classify_ai_error(exc)
         if "OPENAI_BILLING_REQUIRED" in message:
